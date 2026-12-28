@@ -30,7 +30,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 
-const MODEL_TURN = 0; // if the saucer faces the wrong way, try Math.PI or Math.PI/2
+const MODEL_TURN =Math.PI; // if the saucer faces the wrong way, try Math.PI or Math.PI/2
 const statusEl = document.getElementById('status');
 
 const renderer = new THREE.WebGLRenderer({antialias:true});
