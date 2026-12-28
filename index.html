@@ -215,7 +215,7 @@ renderer.setAnimationLoop(() => {
  const eye = renderer.xr. isPresenting ? 1.5 : 0;
   rig.rotation.y = yaw;
   rig.position.copy(p);
-  if(cockpit) rig.position.y += 1.2 - eye;
+  if(cockpit){ rig.position.y += 1.2 - eye; rig.position.addScaledVector(forward, 
   else { rig.position.addScaledVector(forward, -14); rig.position.y += 4.5 - eye; }
   hud.position.y = renderer.xr.isPresenting ? 1.1 : -0.7;
 
