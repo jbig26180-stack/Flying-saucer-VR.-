@@ -324,7 +324,7 @@ renderer.setAnimationLoop(() => {
   stars.position.copy(p);
 
   // Camera. It never rolls, which helps avoid motion sickness.
-  body.visible = !cockpit; // hide the hull when you sit inside it
+  body.visible = true;// hide the hull when you sit inside it
   const eye = renderer.xr.isPresenting ? 1.5 : 0;
   rig.rotation.y = yaw;
   rig.position.copy(p);
