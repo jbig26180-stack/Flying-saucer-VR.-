@@ -111,6 +111,119 @@ for(let i=0;i<16;i++){
 }
 add(new THREE.CylinderGeometry(5,5,40,24), steel, 0,-22,0, station);      // tower
 const wheel = new THREE.Group(); wheel.position.y = -28; station.add(wheel);
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flying Saucer VR Pilot</title>
+<style>
+html,body{margin:0;overflow:hidden;background:#02040c;color:#eaf7ff;font-family:system-ui,sans-serif}
+#info{position:fixed;left:12px;top:12px;max-width:320px;padding:10px 14px;background:#0a1830cc;border-radius:8px;font-size:14px;line-height:1.5}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="info">
+<b>Flying Saucer VR Pilot</b><br>
+Left stick: forward, reverse, turn<br>
+Right stick up/down: climb, descend<br>
+Right trigger: boost. Grip: brake<br>
+A or X: cockpit or chase view<br>
+Keyboard: WASD, R/F, Shift, Space, V<br>
+<span id="status">Loading saucer…</span>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import {VRButton} from 'three/addons/webxr/VRButton.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+
+const MODEL_TURN = Math.PI; // if the saucer faces the wrong way, try Math.PI or Math.PI/2
+const statusEl = document.getElementById('status');
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+document.body.append(renderer.domElement, VRButton.createButton(renderer));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x02040c);
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 6000);
+const rig = new THREE.Group();
+rig.add(camera);
+scene.add(rig, new THREE.HemisphereLight(0xaaccff, 0x222233, 1.5));
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.5);
+sun.position.set(1, 0.6, 0.4);
+scene.add(sun);
+
+const mat = (color, glow=0) => new THREE.MeshStandardMaterial(
+  {color, metalness:0.4, roughness:0.6, emissive:color, emissiveIntensity:glow});
+function add(geo, material, x=0, y=0, z=0, parent=scene){
+  const m = new THREE.Mesh(geo, material);
+  m.position.set(x,y,z); parent.add(m); return m;
+}
+
+// Stars
+const starPos = [];
+for(let i=0;i<3500;i++){
+  const v = new THREE.Vector3().randomDirection().multiplyScalar(2500+Math.random()*1000);
+  starPos.push(v.x,v.y,v.z);
+}
+const starGeo = new THREE.BufferGeometry();
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos,3));
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({size:1.6, sizeAttenuation:false}));
+scene.add(stars);
+
+// Space dust, so you can feel your speed
+const dustPos = new Float32Array(900);
+for(let i=0;i<900;i++) dustPos[i] = (Math.random()-0.5)*200;
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos,3));
+const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({size:0.25, color:0x7799bb}));
+scene.add(dust);
+
+// Planets
+function planetTexture(colors){
+  const c = document.createElement('canvas'); c.width=512; c.height=256;
+  const g = c.getContext('2d');
+  g.fillStyle = colors[0]; g.fillRect(0,0,512,256);
+  for(let i=0;i<260;i++){
+    g.fillStyle = colors[1+i%(colors.length-1)];
+    g.globalAlpha = 0.25;
+    g.beginPath();
+    g.ellipse(Math.random()*512, Math.random()*256, 8+Math.random()*50, 3+Math.random()*14, 0, 0, 7);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const planets = [
+  [120, 350, -60, -700, ['#1d5fa8','#2f8a4a','#ffffff']],
+  [200, -900, 120, -1100, ['#c99a62','#8a5a38','#f0d9b0']],
+  [70, -450, -40, 300, ['#a8462c','#6e2a1c','#d97a50']],
+  [150, 800, 200, 600, ['#5b3f8c','#8d74c4','#2b1d4e']]
+].map(([r,x,y,z,colors]) => add(new THREE.SphereGeometry(r,48,32),
+  new THREE.MeshStandardMaterial({map:planetTexture(colors), roughness:1}), x,y,z));
+const ring = add(new THREE.RingGeometry(260,360,64),
+  new THREE.MeshBasicMaterial({color:0xd8c29a, side:THREE.DoubleSide, transparent:true, opacity:0.5}),
+  0,0,0, planets[1]);
+ring.rotation.x = 1.9;
+
+// Space station with launch pad
+const station = new THREE.Group(); scene.add(station);
+const steel = mat(0x8a93a5), light = mat(0x49d6ff, 1), amber = mat(0xffb23e, 1);
+add(new THREE.CylinderGeometry(14,14,2,48), steel, 0,-1,0, station);      // pad
+add(new THREE.TorusGeometry(9,0.2,8,64), amber, 0,0.05,0, station).rotation.x = Math.PI/2;
+for(let i=0;i<16;i++){
+  const a = i/16*Math.PI*2;
+  add(new THREE.SphereGeometry(0.35,8,8), light, Math.cos(a)*13.2, 0.2, Math.sin(a)*13.2, station);
+}
+add(new THREE.CylinderGeometry(5,5,40,24), steel, 0,-22,0, station);      // tower
+const wheel = new THREE.Group(); wheel.position.y = -28; station.add(wheel);
 add(new THREE.TorusGeometry(45,4,12,80), steel, 0,0,0, wheel).rotation.x = Math.PI/2;
 for(let i=0;i<4;i++){
   const spoke = add(new THREE.BoxGeometry(90,1.5,1.5), steel, 0,0,0, wheel);
@@ -151,7 +264,7 @@ hud.renderOrder = 10;
 
 // Flight
 ship.position.set(0,2,0);
-let speed = 0, climb = 0, yaw = 0, cockpit = false, lastView = false, hudTime = 0;
+let speed = 0, climb = 0, yaw = 0, cockpit = true, lastView = false, hudTime = 0; // starts in the pilot seat
 const keys = {};
 addEventListener('keydown', e => { keys[e.code] = true; if(e.code==='KeyV') cockpit = !cockpit; });
 addEventListener('keyup', e => keys[e.code] = false);
@@ -211,11 +324,11 @@ renderer.setAnimationLoop(() => {
   stars.position.copy(p);
 
   // Camera. It never rolls, which helps avoid motion sickness.
-  body.visible = true;
- const eye = renderer.xr. isPresenting ? 1.5 : 0;
+  body.visible = !cockpit; // hide the hull when you sit inside it
+  const eye = renderer.xr.isPresenting ? 1.5 : 0;
   rig.rotation.y = yaw;
   rig.position.copy(p);
-  if(cockpit){ rig.position.y += 1.2 - eye; rig.position.addScaledVector(forward, 
+  if(cockpit){ rig.position.y += 1.2 - eye; rig.position.addScaledVector(forward, 1); }
   else { rig.position.addScaledVector(forward, -14); rig.position.y += 4.5 - eye; }
   hud.position.y = renderer.xr.isPresenting ? 1.1 : -0.7;
 
