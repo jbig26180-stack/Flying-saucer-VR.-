@@ -1,217 +1,3 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flying Saucer VR Pilot</title>
-<style>
-html,body{margin:0;overflow:hidden;background:#02040c;color:#eaf7ff;font-family:system-ui,sans-serif}
-#info{position:fixed;left:12px;top:12px;max-width:320px;padding:10px 14px;background:#0a1830cc;border-radius:8px;font-size:14px;line-height:1.5}
-</style>
-<script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
-</script>
-</head>
-<body>
-<div id="info">
-<b>Flying Saucer VR Pilot</b><br>
-Left stick: forward, reverse, turn<br>
-Right stick up/down: climb, descend<br>
-Right trigger: boost. Grip: brake<br>
-A or X: cockpit or chase view<br>
-Keyboard: WASD, R/F, Shift, Space, V<br>
-<span id="status">Loading saucer…</span>
-</div>
-<script type="module">
-import * as THREE from 'three';
-import {VRButton} from 'three/addons/webxr/VRButton.js';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
-import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-
-const MODEL_TURN =Math.PI; // if the saucer faces the wrong way, try Math.PI or Math.PI/2
-const statusEl = document.getElementById('status');
-
-const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setSize(innerWidth, innerHeight);
-renderer.xr.enabled = true;
-document.body.append(renderer.domElement, VRButton.createButton(renderer));
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x02040c);
-const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 6000);
-const rig = new THREE.Group();
-rig.add(camera);
-scene.add(rig, new THREE.HemisphereLight(0xaaccff, 0x222233, 1.5));
-const sun = new THREE.DirectionalLight(0xfff0d8, 2.5);
-sun.position.set(1, 0.6, 0.4);
-scene.add(sun);
-
-const mat = (color, glow=0) => new THREE.MeshStandardMaterial(
-  {color, metalness:0.4, roughness:0.6, emissive:color, emissiveIntensity:glow});
-function add(geo, material, x=0, y=0, z=0, parent=scene){
-  const m = new THREE.Mesh(geo, material);
-  m.position.set(x,y,z); parent.add(m); return m;
-}
-
-// Stars
-const starPos = [];
-for(let i=0;i<3500;i++){
-  const v = new THREE.Vector3().randomDirection().multiplyScalar(2500+Math.random()*1000);
-  starPos.push(v.x,v.y,v.z);
-}
-const starGeo = new THREE.BufferGeometry();
-starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos,3));
-const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({size:1.6, sizeAttenuation:false}));
-scene.add(stars);
-
-// Space dust, so you can feel your speed
-const dustPos = new Float32Array(900);
-for(let i=0;i<900;i++) dustPos[i] = (Math.random()-0.5)*200;
-const dustGeo = new THREE.BufferGeometry();
-dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos,3));
-const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({size:0.25, color:0x7799bb}));
-scene.add(dust);
-
-// Planets
-function planetTexture(colors){
-  const c = document.createElement('canvas'); c.width=512; c.height=256;
-  const g = c.getContext('2d');
-  g.fillStyle = colors[0]; g.fillRect(0,0,512,256);
-  for(let i=0;i<260;i++){
-    g.fillStyle = colors[1+i%(colors.length-1)];
-    g.globalAlpha = 0.25;
-    g.beginPath();
-    g.ellipse(Math.random()*512, Math.random()*256, 8+Math.random()*50, 3+Math.random()*14, 0, 0, 7);
-    g.fill();
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-const planets = [
-  [120, 350, -60, -700, ['#1d5fa8','#2f8a4a','#ffffff']],
-  [200, -900, 120, -1100, ['#c99a62','#8a5a38','#f0d9b0']],
-  [70, -450, -40, 300, ['#a8462c','#6e2a1c','#d97a50']],
-  [150, 800, 200, 600, ['#5b3f8c','#8d74c4','#2b1d4e']]
-].map(([r,x,y,z,colors]) => add(new THREE.SphereGeometry(r,48,32),
-  new THREE.MeshStandardMaterial({map:planetTexture(colors), roughness:1}), x,y,z));
-const ring = add(new THREE.RingGeometry(260,360,64),
-  new THREE.MeshBasicMaterial({color:0xd8c29a, side:THREE.DoubleSide, transparent:true, opacity:0.5}),
-  0,0,0, planets[1]);
-ring.rotation.x = 1.9;
-
-// Space station with launch pad
-const station = new THREE.Group(); scene.add(station);
-const steel = mat(0x8a93a5), light = mat(0x49d6ff, 1), amber = mat(0xffb23e, 1);
-add(new THREE.CylinderGeometry(14,14,2,48), steel, 0,-1,0, station);      // pad
-add(new THREE.TorusGeometry(9,0.2,8,64), amber, 0,0.05,0, station).rotation.x = Math.PI/2;
-for(let i=0;i<16;i++){
-  const a = i/16*Math.PI*2;
-  add(new THREE.SphereGeometry(0.35,8,8), light, Math.cos(a)*13.2, 0.2, Math.sin(a)*13.2, station);
-}
-add(new THREE.CylinderGeometry(5,5,40,24), steel, 0,-22,0, station);      // tower
-const wheel = new THREE.Group(); wheel.position.y = -28; station.add(wheel);
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flying Saucer VR Pilot</title>
-<style>
-html,body{margin:0;overflow:hidden;background:#02040c;color:#eaf7ff;font-family:system-ui,sans-serif}
-#info{position:fixed;left:12px;top:12px;max-width:320px;padding:10px 14px;background:#0a1830cc;border-radius:8px;font-size:14px;line-height:1.5}
-</style>
-<script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
-</script>
-</head>
-<body>
-<div id="info">
-<b>Flying Saucer VR Pilot</b><br>
-Left stick: forward, reverse, turn<br>
-Right stick up/down: climb, descend<br>
-Right trigger: boost. Grip: brake<br>
-A or X: cockpit or chase view<br>
-Keyboard: WASD, R/F, Shift, Space, V<br>
-<span id="status">Loading saucer…</span>
-</div>
-<script type="module">
-import * as THREE from 'three';
-import {VRButton} from 'three/addons/webxr/VRButton.js';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
-import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-
-const MODEL_TURN = Math.PI; // if the saucer faces the wrong way, try Math.PI or Math.PI/2
-const statusEl = document.getElementById('status');
-
-const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setSize(innerWidth, innerHeight);
-renderer.xr.enabled = true;
-document.body.append(renderer.domElement, VRButton.createButton(renderer));
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x02040c);
-const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 6000);
-const rig = new THREE.Group();
-rig.add(camera);
-scene.add(rig, new THREE.HemisphereLight(0xaaccff, 0x222233, 1.5));
-const sun = new THREE.DirectionalLight(0xfff0d8, 2.5);
-sun.position.set(1, 0.6, 0.4);
-scene.add(sun);
-
-const mat = (color, glow=0) => new THREE.MeshStandardMaterial(
-  {color, metalness:0.4, roughness:0.6, emissive:color, emissiveIntensity:glow});
-function add(geo, material, x=0, y=0, z=0, parent=scene){
-  const m = new THREE.Mesh(geo, material);
-  m.position.set(x,y,z); parent.add(m); return m;
-}
-
-// Stars
-const starPos = [];
-for(let i=0;i<3500;i++){
-  const v = new THREE.Vector3().randomDirection().multiplyScalar(2500+Math.random()*1000);
-  starPos.push(v.x,v.y,v.z);
-}
-const starGeo = new THREE.BufferGeometry();
-starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos,3));
-const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({size:1.6, sizeAttenuation:false}));
-scene.add(stars);
-
-// Space dust, so you can feel your speed
-const dustPos = new Float32Array(900);
-for(let i=0;i<900;i++) dustPos[i] = (Math.random()-0.5)*200;
-const dustGeo = new THREE.BufferGeometry();
-dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos,3));
-const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({size:0.25, color:0x7799bb}));
-scene.add(dust);
-
-// Planets
-function planetTexture(colors){
-  const c = document.createElement('canvas'); c.width=512; c.height=256;
-  const g = c.getContext('2d');
-  g.fillStyle = colors[0]; g.fillRect(0,0,512,256);
-  for(let i=0;i<260;i++){
-    g.fillStyle = colors[1+i%(colors.length-1)];
-    g.globalAlpha = 0.25;
-    g.beginPath();
-    g.ellipse(Math.random()*512, Math.random()*256, 8+Math.random()*50, 3+Math.random()*14, 0, 0, 7);
-    g.fill();
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-const planets = [
-  [120, 350, -60, -700, ['#1d5fa8','#2f8a4a','#ffffff']],
-  [200, -900, 120, -1100, ['#c99a62','#8a5a38','#f0d9b0']],
-  [70, -450, -40, 300, ['#a8462c','#6e2a1c','#d97a50']],
-  [150, 800, 200, 600, ['#5b3f8c','#8d74c4','#2b1d4e']]
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flying Saucer VR Pilot</title>
 <!DOCTYPE html>
 <html>
 <head>
@@ -219,7 +5,43 @@ const planets = [
 <title>Flying Saucer VR</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+<style>
+#msg { position: fixed; top: 10px; left: 10px; z-index: 10; color: white; background: rgba(0,0,0,0.6); padding: 8px 12px; font-family: sans-serif; }
+</style>
+</head>
+<body>
+<div id="msg">Starting...</div>
+<a-scene id="scene" background="color: #000008" renderer="antialias: true" vr-mode-ui="enabled: true">
+  <a-entity light="type: ambient; intensity: 0.8"></a-entity>
+  <a-entity light="type: directional; intensity: 1.1" position="1 3 2"></a-entity>
+
+  <a-entity id="rig" position="0 3 0">
+    <a-entity id="cam" camera look-controls wasd-controls="enabled: false" position="0 1.1 0.2">
+      <a-text id="hud" value="Loading" position="0 -0.35 -1.2" align="center" width="2.2" color="#66ffcc"></a-text>
+    </a-entity>
+    <a-entity id="lhand" laser-controls="hand: left" raycaster="showLine: false"></a-entity>
+    <a-entity id="rhand" laser-controls="hand: right" raycaster="showLine: false">
+      <a-box position="0 0 -0.12" width="0.04" height="0.04" depth="0.25" color="#333333"></a-box>
+    </a-entity>
+
+    <!-- cockpit: chair and console at the front -->
+    <a-box position="0 0.35 0.6" width="0.6" height="0.12" depth="0.6" color="#223344"></a-box>
+    <a-box position="0 0.8 0.85" width="0.6" height="0.8" depth="0.1" color="#223344"></a-box>
+    <a-box position="0 0.6 -0.9" width="1.6" height="0.25" depth="0.5" color="#112233"></a-box>
+    <a-sphere class="blink" radius="0.05" position="-0.5 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
+    <a-sphere class="blink" radius="0.05" position="0 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
+    <a-sphere class="blink" radius="0.05" position="0.5 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
+  </a-entity>
+
+  <!-- the saucer model sits outside the rig so it never blocks the view -->
+  <a-entity id="saucer" position="0 0 0" scale="1 1 1"></a-entity>
+</a-scene>
+
 <script>
+// ---------- safe start: show any error on screen ----------
+var msgBox = document.getElementById('msg');
+window.onerror = function (m, s, l) { msgBox.style.display = 'block'; msgBox.textContent = 'Error: ' + m + ' line ' + l; };
+
 // ---------- helpers ----------
 var audioCtx = null;
 function getAudio() {
@@ -227,179 +49,44 @@ function getAudio() {
   return audioCtx;
 }
 function zap() {
-  var a = getAudio(); var o = a.createOscillator(); var g = a.createGain();
-  o.type = 'sawtooth'; o.frequency.setValueAtTime(900, a.currentTime);
-  o.frequency.exponentialRampToValueAtTime(120, a.currentTime + 0.2);
-  g.gain.setValueAtTime(0.15, a.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.2);
-  o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.2);
+  try {
+    var a = getAudio(); var o = a.createOscillator(); var g = a.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(900, a.currentTime);
+    o.frequency.exponentialRampToValueAtTime(120, a.currentTime + 0.2);
+    g.gain.setValueAtTime(0.15, a.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.2);
+    o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.2);
+  } catch (e) {}
 }
 function boom(big) {
-  var a = getAudio(); var o = a.createOscillator(); var g = a.createGain();
-  o.type = 'square'; o.frequency.setValueAtTime(big ? 70 : 110, a.currentTime);
-  o.frequency.exponentialRampToValueAtTime(20, a.currentTime + (big ? 1.2 : 0.4));
-  g.gain.setValueAtTime(big ? 0.4 : 0.2, a.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + (big ? 1.2 : 0.4));
-  o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + (big ? 1.2 : 0.4));
+  try {
+    var a = getAudio(); var o = a.createOscillator(); var g = a.createGain();
+    var len = big ? 1.2 : 0.4;
+    o.type = 'square'; o.frequency.setValueAtTime(big ? 70 : 110, a.currentTime);
+    o.frequency.exponentialRampToValueAtTime(20, a.currentTime + len);
+    g.gain.setValueAtTime(big ? 0.4 : 0.2, a.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + len);
+    o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + len);
+  } catch (e) {}
 }
 var hum = null;
 function startHum() {
   if (hum) return;
-  var a = getAudio(); var o = a.createOscillator(); var g = a.createGain();
-  o.type = 'sine'; o.frequency.value = 55; g.gain.value = 0.05;
-  o.connect(g); g.connect(a.destination); o.start(); hum = o;
+  try {
+    var a = getAudio(); var o = a.createOscillator(); var g = a.createGain();
+    o.type = 'sine'; o.frequency.value = 55; g.gain.value = 0.05;
+    o.connect(g); g.connect(a.destination); o.start(); hum = o;
+  } catch (e) {}
 }
-
-// ---------- game state ----------
-var G = { hits: 0, bossOut: false, bossDone: false, shake: 0, landed: false, planet: null };
-var rig, saucerEl, hud;
-
 function rand(a, b) { return a + Math.random() * (b - a); }
 
+// ---------- game state ----------
+var G = { hits: 0, bossOut: false, bossDone: false, shake: 0, landed: false, out: false, planet: 0 };
+var rig, hud, scene, camEl, lhand, rhand;
+var axL = [0, 0], axR = [0, 0];
 function setHud(t) { if (hud) hud.setAttribute('value', t); }
 
-// ---------- flight: sticks ----------
-AFRAME.registerComponent('flight', {
-  schema: { speed: { default: 12 } },
-  init: function () {
-    this.ax = [0, 0, 0, 0];
-    var self = this;
-    this.el.sceneEl.addEventListener('loaded', function () {
-      var l = document.getElementById('lhand');
-      var r = document.getElementById('rhand');
-      l.addEventListener('thumbstickmoved', function (e) { self.ax[0] = e.detail.x; self.ax[1] = e.detail.y; });
-      r.addEventListener('thumbstickmoved', function (e) { self.ax[2] = e.detail.x; self.ax[3] = e.detail.y; });
-    });
-  },
-  tick: function (t, dt) {
-    if (G.landed) return;
-    var d = dt / 1000;
-    var rot = this.el.object3D.rotation;
-    rot.y -= this.ax[2] * 1.2 * d;
-    var cam = document.getElementById('cam').object3D;
-    var dir = new THREE.Vector3(0, 0, -1);
-    var q = new THREE.Quaternion();
-    cam.getWorldQuaternion(q);
-    dir.applyQuaternion(q);
-    var side = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-    var p = this.el.object3D.position;
-    p.addScaledVector(dir, -this.ax[1] * this.data.speed * d);
-    p.addScaledVector(side, this.ax[0] * this.data.speed * d);
-    p.y += -this.ax[3] * this.data.speed * 0.6 * d;
-    if (p.y < 1) p.y = 1;
-    if (G.shake > 0) {
-      G.shake -= d;
-      p.x += (Math.random() - 0.5) * 0.15;
-      p.y += (Math.random() - 0.5) * 0.15;
-    }
-  }
-});
-
-// ---------- lasers: right trigger ----------
-AFRAME.registerComponent('gun', {
-  init: function () {
-    var self = this;
-    this.cool = 0;
-    this.el.addEventListener('triggerdown', function () { self.fire(); });
-    document.addEventListener('keydown', function (e) { if (e.code === 'Space') self.fire(); });
-  },
-  fire: function () {
-    if (G.landed) return;
-    startHum(); zap();
-    var scene = this.el.sceneEl;
-    var origin = new THREE.Vector3(); this.el.object3D.getWorldPosition(origin);
-    var q = new THREE.Quaternion(); this.el.object3D.getWorldQuaternion(q);
-    var dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
-    var b = document.createElement('a-sphere');
-    b.setAttribute('radius', 0.12); b.setAttribute('color', '#ff2020');
-    b.setAttribute('material', 'shader: flat; color: #ff4040');
-    b.setAttribute('position', origin.x + ' ' + origin.y + ' ' + origin.z);
-    b.setAttribute('bolt', { dx: dir.x, dy: dir.y, dz: dir.z });
-    scene.appendChild(b);
-  }
-});
-
-AFRAME.registerComponent('bolt', {
-  schema: { dx: { default: 0 }, dy: { default: 0 }, dz: { default: -1 } },
-  init: function () { this.life = 3; },
-  tick: function (t, dt) {
-    var d = dt / 1000; this.life -= d;
-    var p = this.el.object3D.position;
-    p.x += this.data.dx * 90 * d; p.y += this.data.dy * 90 * d; p.z += this.data.dz * 90 * d;
-    var rocks = document.querySelectorAll('.rock');
-    for (var i = 0; i < rocks.length; i++) {
-      var rk = rocks[i];
-      var rp = rk.object3D.position;
-      var rad = parseFloat(rk.getAttribute('data-r'));
-      if (p.distanceTo(rp) < rad + 0.3) {
-        hitRock(rk);
-        this.life = 0; break;
-      }
-    }
-    if (this.life <= 0 && this.el.parentNode) this.el.parentNode.removeChild(this.el);
-  }
-});
-
-// ---------- asteroids ----------
-function spawnRock(boss) {
-  var scene = document.querySelector('a-scene');
-  var rk = document.createElement('a-icosahedron');
-  var r = boss ? 6 : rand(0.8, 1.6);
-  var ang = Math.random() * Math.PI * 2;
-  var dist = boss ? 45 : rand(25, 70);
-  var base = rig.object3D.position;
-  rk.setAttribute('radius', r);
-  rk.setAttribute('detail', 1);
-  rk.setAttribute('color', boss ? '#aa3322' : '#776655');
-  rk.setAttribute('position', (base.x + Math.cos(ang) * dist) + ' ' + (base.y + rand(-5, 10)) + ' ' + (base.z + Math.sin(ang) * dist));
-  rk.setAttribute('data-r', r);
-  rk.setAttribute('data-boss', boss ? '1' : '0');
-  rk.setAttribute('data-hp', boss ? 20 : 1);
-  rk.setAttribute('animation', 'property: rotation; to: ' + rand(90, 360) + ' ' + rand(90, 360) + ' 0; loop: true; dur: 9000; easing: linear');
-  rk.classList.add('rock');
-  scene.appendChild(rk);
-}
-
-function explode(pos, size) {
-  var scene = document.querySelector('a-scene');
-  var e = document.createElement('a-sphere');
-  e.setAttribute('position', pos.x + ' ' + pos.y + ' ' + pos.z);
-  e.setAttribute('radius', 0.5);
-  e.setAttribute('material', 'shader: flat; color: #ffaa33; opacity: 0.9; transparent: true');
-  e.setAttribute('animation', 'property: scale; to: ' + size + ' ' + size + ' ' + size + '; dur: 500; easing: easeOutQuad');
-  e.setAttribute('animation__fade', 'property: material.opacity; to: 0; dur: 500');
-  scene.appendChild(e);
-  setTimeout(function () { if (e.parentNode) e.parentNode.removeChild(e); }, 600);
-}
-
-function hitRock(rk) {
-  var boss = rk.getAttribute('data-boss') === '1';
-  var pos = rk.object3D.position.clone();
-  var hp = parseInt(rk.getAttribute('data-hp'), 10) - 1;
-  if (boss) {
-    rk.setAttribute('data-hp', hp);
-    explode(pos, 3); boom(false);
-    setHud('BOSS HP ' + hp);
-    if (hp <= 0) {
-      explode(pos, 40); boom(true);
-      G.shake = 2.5; G.bossDone = true;
-      rk.parentNode.removeChild(rk);
-      setHud('BOSS DESTROYED - land on a planet');
-    }
-    return;
-  }
-  explode(pos, 4); boom(false);
-  rk.parentNode.removeChild(rk);
-  G.hits++;
-  setHud('Hits ' + G.hits + ' / 20');
-  if (G.hits >= 20 && !G.bossOut) {
-    G.bossOut = true;
-    spawnRock(true);
-    setHud('BOSS ASTEROID INCOMING');
-  }
-}
-
-// ---------- planets, landing, walking ----------
+// ---------- planets ----------
 var PLANETS = [
   { name: 'Red', color: '#cc4433', pos: [60, 10, -80], r: 12 },
   { name: 'Blue', color: '#3366cc', pos: [-90, 20, -40], r: 14 },
@@ -408,24 +95,20 @@ var PLANETS = [
 ];
 
 function buildPlanets() {
-  var scene = document.querySelector('a-scene');
-  PLANETS.forEach(function (pl, i) {
+  PLANETS.forEach(function (pl) {
     var s = document.createElement('a-sphere');
     s.setAttribute('radius', pl.r);
     s.setAttribute('color', pl.color);
     s.setAttribute('position', pl.pos.join(' '));
-    s.setAttribute('data-planet', i);
-    s.classList.add('planet');
     scene.appendChild(s);
     var pad = document.createElement('a-cylinder');
     pad.setAttribute('radius', 2.2); pad.setAttribute('height', 0.2);
     pad.setAttribute('color', '#dddddd');
     pad.setAttribute('position', pl.pos[0] + ' ' + (pl.pos[1] + pl.r + 0.1) + ' ' + pl.pos[2]);
-    pad.setAttribute('data-pad', i);
     scene.appendChild(pad);
     var ring = document.createElement('a-torus');
     ring.setAttribute('radius', 2.2); ring.setAttribute('radius-tubular', 0.08);
-    ring.setAttribute('rotation', '90 0 0'); ring.setAttribute('color', '#ffff66');
+    ring.setAttribute('rotation', '90 0 0');
     ring.setAttribute('material', 'shader: flat; color: #ffff66');
     ring.setAttribute('position', pl.pos[0] + ' ' + (pl.pos[1] + pl.r + 0.25) + ' ' + pl.pos[2]);
     scene.appendChild(ring);
@@ -433,8 +116,7 @@ function buildPlanets() {
 }
 
 function buildStars() {
-  var scene = document.querySelector('a-scene');
-  for (var i = 0; i < 300; i++) {
+  for (var i = 0; i < 250; i++) {
     var s = document.createElement('a-sphere');
     var th = Math.random() * Math.PI * 2; var ph = Math.acos(2 * Math.random() - 1);
     var R = 400;
@@ -445,37 +127,96 @@ function buildStars() {
   }
 }
 
-var surface = null;
+// ---------- asteroids ----------
+var rocks = [];
+function spawnRock(boss) {
+  var rk = document.createElement('a-icosahedron');
+  var r = boss ? 6 : rand(0.8, 1.6);
+  var ang = Math.random() * Math.PI * 2;
+  var dist = boss ? 45 : rand(25, 70);
+  var base = rig.object3D.position;
+  rk.setAttribute('radius', r);
+  rk.setAttribute('detail', 1);
+  rk.setAttribute('color', boss ? '#aa3322' : '#776655');
+  rk.setAttribute('position', (base.x + Math.cos(ang) * dist) + ' ' + (base.y + rand(-5, 10)) + ' ' + (base.z + Math.sin(ang) * dist));
+  rk.setAttribute('animation', 'property: rotation; to: ' + Math.floor(rand(90, 360)) + ' ' + Math.floor(rand(90, 360)) + ' 0; loop: true; dur: 9000; easing: linear');
+  scene.appendChild(rk);
+  rocks.push({ el: rk, r: r, boss: boss, hp: boss ? 20 : 1 });
+}
+
+function explode(pos, size) {
+  var e = document.createElement('a-sphere');
+  e.setAttribute('position', pos.x + ' ' + pos.y + ' ' + pos.z);
+  e.setAttribute('radius', 0.5);
+  e.setAttribute('material', 'shader: flat; color: #ffaa33; opacity: 0.9; transparent: true');
+  e.setAttribute('animation', 'property: scale; to: ' + size + ' ' + size + ' ' + size + '; dur: 500; easing: easeOutQuad');
+  scene.appendChild(e);
+  setTimeout(function () { if (e.parentNode) e.parentNode.removeChild(e); }, 600);
+}
+
+function hitRock(rock) {
+  var pos = rock.el.object3D.position.clone();
+  rock.hp -= 1;
+  if (rock.boss) {
+    explode(pos, 3); boom(false);
+    setHud('BOSS HP ' + rock.hp);
+    if (rock.hp <= 0) {
+      explode(pos, 40); boom(true);
+      G.shake = 2.5; G.bossDone = true;
+      rocks.splice(rocks.indexOf(rock), 1);
+      rock.el.parentNode.removeChild(rock.el);
+      setHud('BOSS DESTROYED - land on a planet');
+    }
+    return;
+  }
+  explode(pos, 4); boom(false);
+  rocks.splice(rocks.indexOf(rock), 1);
+  rock.el.parentNode.removeChild(rock.el);
+  G.hits++;
+  setHud('Hits ' + G.hits + ' / 20');
+  if (G.hits >= 20 && !G.bossOut) {
+    G.bossOut = true;
+    spawnRock(true);
+    setHud('BOSS ASTEROID INCOMING');
+  }
+}
+
+// ---------- lasers ----------
+var bolts = [];
+function fire() {
+  if (G.landed) return;
+  startHum(); zap();
+  var origin = new THREE.Vector3(); rhand.object3D.getWorldPosition(origin);
+  var q = new THREE.Quaternion(); rhand.object3D.getWorldQuaternion(q);
+  var dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  var b = document.createElement('a-sphere');
+  b.setAttribute('radius', 0.12);
+  b.setAttribute('material', 'shader: flat; color: #ff4040');
+  b.setAttribute('position', origin.x + ' ' + origin.y + ' ' + origin.z);
+  scene.appendChild(b);
+  bolts.push({ el: b, dir: dir, life: 3 });
+}
+
+// ---------- landing and walking ----------
+var surfaceBuilt = [];
 function landOn(i) {
   var pl = PLANETS[i];
   G.landed = true; G.planet = i;
-  var p = rig.object3D.position;
-  p.set(pl.pos[0] + 6, pl.pos[1] + pl.r + 1.1, pl.pos[2]);
+  rig.object3D.position.set(pl.pos[0] + 6, pl.pos[1] + pl.r + 1.1, pl.pos[2]);
   setHud('LANDED on ' + pl.name + '. Press A to step out, B to take off.');
 }
-
-function stepOut() {
-  if (!G.landed) return;
-  var pl = PLANETS[G.planet];
-  rig.setAttribute('data-out', '1');
-  rig.object3D.position.set(pl.pos[0] + 3, pl.pos[1] + pl.r + 1.7, pl.pos[2] + 3);
-  setHud('Walking on ' + pl.name + '. Press A to go back in.');
-  if (!surface) buildLife(pl);
-}
-
-function buildLife(pl) {
-  var scene = document.querySelector('a-scene');
-  surface = [];
-  for (var i = 0; i < 14; i++) {
+function buildLife(i) {
+  if (surfaceBuilt[i]) return;
+  surfaceBuilt[i] = true;
+  var pl = PLANETS[i];
+  for (var k = 0; k < 14; k++) {
     var a = Math.random() * Math.PI * 2; var d = rand(4, 14);
-    var x = pl.pos[0] + Math.cos(a) * d; var z = pl.pos[2] + Math.sin(a) * d;
-    var y = pl.pos[1] + pl.r;
     var plant = document.createElement('a-cone');
     plant.setAttribute('radius-bottom', 0.3); plant.setAttribute('radius-top', 0.02);
     plant.setAttribute('height', rand(0.8, 2));
     plant.setAttribute('color', '#22aa44');
-    plant.setAttribute('position', x + ' ' + (y + 0.6) + ' ' + z);
-    scene.appendChild(plant); surface.push(plant);
+    plant.setAttribute('position', (pl.pos[0] + Math.cos(a) * d) + ' ' + (pl.pos[1] + pl.r + 0.6) + ' ' + (pl.pos[2] + Math.sin(a) * d));
+    scene.appendChild(plant);
   }
   for (var j = 0; j < 8; j++) {
     var c = document.createElement('a-sphere');
@@ -485,18 +226,29 @@ function buildLife(pl) {
     var cy = pl.pos[1] + pl.r + 0.2;
     c.setAttribute('position', cx + ' ' + cy + ' ' + cz);
     c.setAttribute('animation', 'property: position; to: ' + (cx + rand(-3, 3)) + ' ' + cy + ' ' + (cz + rand(-3, 3)) + '; dir: alternate; loop: true; dur: ' + Math.floor(rand(1500, 3500)) + '; easing: easeInOutSine');
-    scene.appendChild(c); surface.push(c);
+    scene.appendChild(c);
   }
 }
-
+function toggleOut() {
+  if (!G.landed) return;
+  var pl = PLANETS[G.planet];
+  if (!G.out) {
+    G.out = true;
+    buildLife(G.planet);
+    rig.object3D.position.set(pl.pos[0] + 3, pl.pos[1] + pl.r + 1.7, pl.pos[2] + 3);
+    setHud('Walking on ' + pl.name + '. Press A to go back in.');
+  } else {
+    G.out = false;
+    rig.object3D.position.set(pl.pos[0] + 6, pl.pos[1] + pl.r + 1.1, pl.pos[2]);
+    setHud('Back in the ship. B to take off.');
+  }
+}
 function takeOff() {
   if (!G.landed) return;
-  G.landed = false;
-  var p = rig.object3D.position;
-  p.y += 8;
+  G.landed = false; G.out = false;
+  rig.object3D.position.y += 8;
   setHud('Flying. Shoot asteroids with the right trigger.');
 }
-
 function checkLanding() {
   if (G.landed) return;
   var p = rig.object3D.position;
@@ -507,95 +259,98 @@ function checkLanding() {
   }
 }
 
-// ---------- cockpit lights + start ----------
-AFRAME.registerComponent('start', {
-  init: function () {
-    var scene = this.el;
-    scene.addEventListener('loaded', function () {
-      rig = document.getElementById('rig');
-      hud = document.getElementById('hud');
-      saucerEl = document.getElementById('saucer');
-      buildPlanets(); buildStars();
-      for (var i = 0; i < 40; i++) spawnRock(false);
-      setHud('Fly with the sticks. Shoot with the right trigger. 20 hits calls the boss.');
-      var a = document.getElementById('rhand');
-      var b = document.getElementById('lhand');
-      a.addEventListener('abuttondown', function () {
-        if (rig.getAttribute('data-out') === '1') { rig.removeAttribute('data-out'); var pl = PLANETS[G.planet]; rig.object3D.position.set(pl.pos[0] + 6, pl.pos[1] + pl.r + 1.1, pl.pos[2]); setHud('Back in the ship. B to take off.'); }
-        else { stepOut(); }
-      });
-      a.addEventListener('bbuttondown', takeOff);
-      document.addEventListener('keydown', function (e) { if (e.code === 'KeyE') stepOut(); if (e.code === 'KeyT') takeOff(); });
-      setInterval(checkLanding, 300);
-      var lights = document.querySelectorAll('.blink');
-      var on = true;
-      setInterval(function () {
-        on = !on;
-        for (var k = 0; k < lights.length; k++) {
-          lights[k].setAttribute('material', 'shader: flat; color: ' + (on ? '#ffff00' : '#552200'));
-        }
-      }, 400);
-    });
+// ---------- the one game loop ----------
+var last = 0;
+function loop(t) {
+  requestAnimationFrame(loop);
+  if (!rig) return;
+  var d = last ? Math.min((t - last) / 1000, 0.1) : 0.016;
+  last = t;
+  var q = new THREE.Quaternion(); camEl.object3D.getWorldQuaternion(q);
+  var fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  var side = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+  var p = rig.object3D.position;
+  if (!G.landed) {
+    rig.object3D.rotation.y -= axR[0] * 1.2 * d;
+    p.addScaledVector(fwd, -axL[1] * 12 * d);
+    p.addScaledVector(side, axL[0] * 12 * d);
+    p.y += -axR[1] * 7 * d;
+    if (p.y < 1) p.y = 1;
+  } else if (G.out) {
+    fwd.y = 0; fwd.normalize(); side.y = 0; side.normalize();
+    p.addScaledVector(fwd, -axL[1] * 4 * d);
+    p.addScaledVector(side, axL[0] * 4 * d);
   }
-});
-
-AFRAME.registerComponent('walk', {
-  init: function () { this.ax = [0, 0]; var self = this; var l = document.getElementById('lhand'); l.addEventListener('thumbstickmoved', function (e) { self.ax[0] = e.detail.x; self.ax[1] = e.detail.y; }); },
-  tick: function (t, dt) {
-    if (this.el.getAttribute('data-out') !== '1') return;
-    var d = dt / 1000;
-    var cam = document.getElementById('cam').object3D;
-    var q = new THREE.Quaternion(); cam.getWorldQuaternion(q);
-    var f = new THREE.Vector3(0, 0, -1).applyQuaternion(q); f.y = 0; f.normalize();
-    var s = new THREE.Vector3(1, 0, 0).applyQuaternion(q); s.y = 0; s.normalize();
-    var p = this.el.object3D.position;
-    p.addScaledVector(f, -this.ax[1] * 4 * d);
-    p.addScaledVector(s, this.ax[0] * 4 * d);
+  if (G.shake > 0) {
+    G.shake -= d;
+    p.x += (Math.random() - 0.5) * 0.2;
+    p.y += (Math.random() - 0.5) * 0.2;
   }
-});
+  // saucer follows the rig
+  var sc = document.getElementById('saucer');
+  sc.object3D.position.set(p.x, p.y, p.z);
+  // bolts
+  for (var i = bolts.length - 1; i >= 0; i--) {
+    var b = bolts[i]; b.life -= d;
+    var bp = b.el.object3D.position;
+    bp.addScaledVector(b.dir, 90 * d);
+    var hit = false;
+    for (var j = 0; j < rocks.length; j++) {
+      if (bp.distanceTo(rocks[j].el.object3D.position) < rocks[j].r + 0.3) { hitRock(rocks[j]); hit = true; break; }
+    }
+    if (hit || b.life <= 0) { if (b.el.parentNode) b.el.parentNode.removeChild(b.el); bolts.splice(i, 1); }
+  }
+}
+
+// ---------- start once the scene is ready ----------
+function startGame() {
+  scene = document.getElementById('scene');
+  rig = document.getElementById('rig');
+  hud = document.getElementById('hud');
+  camEl = document.getElementById('cam');
+  lhand = document.getElementById('lhand');
+  rhand = document.getElementById('rhand');
+
+  lhand.addEventListener('thumbstickmoved', function (e) { axL[0] = e.detail.x; axL[1] = e.detail.y; });
+  rhand.addEventListener('thumbstickmoved', function (e) { axR[0] = e.detail.x; axR[1] = e.detail.y; });
+  rhand.addEventListener('triggerdown', fire);
+  rhand.addEventListener('abuttondown', toggleOut);
+  rhand.addEventListener('bbuttondown', takeOff);
+  document.addEventListener('keydown', function (e) {
+    if (e.code === 'Space') fire();
+    if (e.code === 'KeyE') toggleOut();
+    if (e.code === 'KeyT') takeOff();
+  });
+
+  buildPlanets(); buildStars();
+  for (var i = 0; i < 40; i++) spawnRock(false);
+  setHud('Fly with the sticks. Shoot with the right trigger. 20 hits calls the boss.');
+  setInterval(checkLanding, 300);
+
+  var lights = document.querySelectorAll('.blink');
+  var on = true;
+  setInterval(function () {
+    on = !on;
+    for (var k = 0; k < lights.length; k++) {
+      lights[k].setAttribute('material', 'shader: flat; color: ' + (on ? '#ffff00' : '#552200'));
+    }
+  }, 400);
+
+  // load the saucer model last, so a slow file never stops the game
+  var sc = document.getElementById('saucer');
+  msgBox.textContent = 'Loading saucer...';
+  sc.addEventListener('model-loaded', function () { msgBox.style.display = 'none'; });
+  sc.addEventListener('model-error', function () { msgBox.textContent = 'Could not load saucer.glb'; });
+  sc.setAttribute('gltf-model', 'url(saucer.glb)');
+  setTimeout(function () { if (msgBox.textContent === 'Loading saucer...') msgBox.style.display = 'none'; }, 10000);
+
+  requestAnimationFrame(loop);
+}
+
+var sceneEl = document.getElementById('scene');
+if (sceneEl.hasLoaded) { startGame(); } else { sceneEl.addEventListener('loaded', startGame); }
 </script>
-<style>
-#msg { position: fixed; top: 10px; left: 10px; z-index: 10; color: white; background: rgba(0,0,0,0.6); padding: 8px 12px; font-family: sans-serif; }
-</style>
-</head>
-<body>
-<div id="msg">Loading saucer...</div>
-<a-scene start background="color: #000008" renderer="antialias: true">
-  <a-entity light="type: ambient; intensity: 0.7"></a-entity>
-  <a-entity light="type: directional; intensity: 1.1" position="1 3 2"></a-entity>
-
-  <a-entity id="rig" flight walk position="0 3 0">
-    <a-entity id="cam" camera look-controls wasd-controls="enabled: false" position="0 1.1 0.2">
-      <a-text id="hud" value="Loading" position="0 -0.35 -1.2" align="center" width="2.2" color="#66ffcc"></a-text>
-    </a-entity>
-    <a-entity id="lhand" laser-controls="hand: left" raycaster="showLine: false"></a-entity>
-    <a-entity id="rhand" gun laser-controls="hand: right" raycaster="showLine: false">
-      <a-box position="0 0 -0.12" width="0.04" height="0.04" depth="0.25" color="#333333"></a-box>
-    </a-entity>
-
-    <!-- saucer hull, seen from inside the captain chair -->
-    <a-entity id="saucer" gltf-model="url(saucer.glb)" position="0 0 0" scale="1 1 1"></a-entity>
-
-    <!-- cockpit: chair and console at the front -->
-    <a-box position="0 0.35 0.6" width="0.6" height="0.12" depth="0.6" color="#223344"></a-box>
-    <a-box position="0 0.8 0.85" width="0.6" height="0.8" depth="0.1" color="#223344"></a-box>
-    <a-box position="0 0.6 -0.9" width="1.6" height="0.25" depth="0.5" color="#112233"></a-box>
-    <a-sphere class="blink" radius="0.05" position="-0.5 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
-    <a-sphere class="blink" radius="0.05" position="0 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
-    <a-sphere class="blink" radius="0.05" position="0.5 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
-    <!-- outer lights around the rim -->
-    <a-sphere class="blink" radius="0.12" position="3 0 0" material="shader: flat; color: #ffff00"></a-sphere>
-    <a-sphere class="blink" radius="0.12" position="-3 0 0" material="shader: flat; color: #ffff00"></a-sphere>
-    <a-sphere class="blink" radius="0.12" position="0 0 3" material="shader: flat; color: #ffff00"></a-sphere>
-    <a-sphere class="blink" radius="0.12" position="0 0 -3" material="shader: flat; color: #ffff00"></a-sphere>
-  </a-entity>
-</a-scene>
-<script>
-var saucerNode = document.getElementById('saucer');
-var msgBox = document.getElementById('msg');
-saucerNode.addEventListener('model-loaded', function () { msgBox.style.display = 'none'; });
-saucerNode.addEventListener('model-error', function () { msgBox.textContent = 'Could not load saucer.glb. Check the name and that it sits next to index.html.'; });
-setTimeout(function () { if (msgBox.style.display !== 'none') msgBox.style.display = 'none'; }, 8000);
-</script>
+</body>
+</html>
 </body>
 </html>
