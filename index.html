@@ -206,6 +206,103 @@ const planets = [
   [200, -900, 120, -1100, ['#c99a62','#8a5a38','#f0d9b0']],
   [70, -450, -40, 300, ['#a8462c','#6e2a1c','#d97a50']],
   [150, 800, 200, 600, ['#5b3f8c','#8d74c4','#2b1d4e']]
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flying Saucer VR Pilot</title>
+<style>
+html,body{margin:0;overflow:hidden;background:#02040c;color:#eaf7ff;font-family:system-ui,sans-serif}
+#info{position:fixed;left:12px;top:12px;max-width:320px;padding:10px 14px;background:#0a1830cc;border-radius:8px;font-size:14px;line-height:1.5}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="info">
+<b>Flying Saucer VR Pilot</b><br>
+Left stick: forward, reverse, turn<br>
+Right stick up/down: climb, descend<br>
+Right trigger: fire lasers. Right grip: boost<br>
+Left grip: brake<br>
+A or X: cockpit or chase view<br>
+Cockpit seat: B forward, Y back<br>
+Keyboard: WASD, R/F, Shift, Space, V, Enter to fire<br>
+<span id="status">Loading saucer…</span>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import {VRButton} from 'three/addons/webxr/VRButton.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+
+const MODEL_TURN = Math.PI; // if the saucer faces the wrong way, try Math.PI or Math.PI/2
+const statusEl = document.getElementById('status');
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+document.body.append(renderer.domElement, VRButton.createButton(renderer));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x02040c);
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 6000);
+const rig = new THREE.Group();
+rig.add(camera);
+scene.add(rig, new THREE.HemisphereLight(0xaaccff, 0x222233, 1.5));
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.5);
+sun.position.set(1, 0.6, 0.4);
+scene.add(sun);
+
+const mat = (color, glow=0) => new THREE.MeshStandardMaterial(
+  {color, metalness:0.4, roughness:0.6, emissive:color, emissiveIntensity:glow});
+function add(geo, material, x=0, y=0, z=0, parent=scene){
+  const m = new THREE.Mesh(geo, material);
+  m.position.set(x,y,z); parent.add(m); return m;
+}
+
+// Stars
+const starPos = [];
+for(let i=0;i<3500;i++){
+  const v = new THREE.Vector3().randomDirection().multiplyScalar(2500+Math.random()*1000);
+  starPos.push(v.x,v.y,v.z);
+}
+const starGeo = new THREE.BufferGeometry();
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos,3));
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({size:1.6, sizeAttenuation:false}));
+scene.add(stars);
+
+// Space dust, so you can feel your speed
+const dustPos = new Float32Array(900);
+for(let i=0;i<900;i++) dustPos[i] = (Math.random()-0.5)*200;
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos,3));
+const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({size:0.25, color:0x7799bb}));
+scene.add(dust);
+
+// Planets
+function planetTexture(colors){
+  const c = document.createElement('canvas'); c.width=512; c.height=256;
+  const g = c.getContext('2d');
+  g.fillStyle = colors[0]; g.fillRect(0,0,512,256);
+  for(let i=0;i<260;i++){
+    g.fillStyle = colors[1+i%(colors.length-1)];
+    g.globalAlpha = 0.25;
+    g.beginPath();
+    g.ellipse(Math.random()*512, Math.random()*256, 8+Math.random()*50, 3+Math.random()*14, 0, 0, 7);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const planets = [
+  [120, 350, -60, -700, ['#1d5fa8','#2f8a4a','#ffffff']],
+  [200, -900, 120, -1100, ['#c99a62','#8a5a38','#f0d9b0']],
+  [70, -450, -40, 300, ['#a8462c','#6e2a1c','#d97a50']],
+  [150, 800, 200, 600, ['#5b3f8c','#8d74c4','#2b1d4e']]
 ].map(([r,x,y,z,colors]) => add(new THREE.SphereGeometry(r,48,32),
   new THREE.MeshStandardMaterial({map:planetTexture(colors), roughness:1}), x,y,z));
 const ring = add(new THREE.RingGeometry(260,360,64),
@@ -254,6 +351,180 @@ new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder).load('s
   statusEl.textContent = 'Saucer ready. Tap Enter VR.';
 }, undefined, () => { fallback(); statusEl.textContent = 'saucer.glb did not load. Using a stand-in.'; });
 
+// Cockpit at the front seat. It only shows in seat view.
+// It sits in the ship's own space: front of the saucer is the negative z direction.
+const cockpitGroup = new THREE.Group();
+ship.add(cockpitGroup);
+cockpitGroup.visible = false;
+const COCKPIT_Z = -1.2;      // how far toward the front the seat sits. More negative = further forward
+const SEAT_HEIGHT = 0.9;     // eye height above the saucer's middle
+const panelMat = new THREE.MeshStandardMaterial({color:0x151a26, metalness:0.3, roughness:0.7});
+const frameMat = new THREE.MeshStandardMaterial({color:0x2a3144, metalness:0.5, roughness:0.5});
+const glowGreen = new THREE.MeshBasicMaterial({color:0x44ff88});
+const glowRed = new THREE.MeshBasicMaterial({color:0xff4455});
+const glowBlue = new THREE.MeshBasicMaterial({color:0x49d6ff});
+// dashboard, a low slab just in front of the seat
+add(new THREE.BoxGeometry(1.6,0.12,0.7), panelMat, 0, SEAT_HEIGHT-0.45, COCKPIT_Z-0.6, cockpitGroup);
+// raised lip along the top edge of the dashboard
+add(new THREE.BoxGeometry(1.6,0.08,0.08), frameMat, 0, SEAT_HEIGHT-0.37, COCKPIT_Z-0.92, cockpitGroup);
+// windshield frame: top bar and two side posts
+add(new THREE.BoxGeometry(1.8,0.06,0.06), frameMat, 0, SEAT_HEIGHT+0.55, COCKPIT_Z-0.95, cockpitGroup);
+for(const side of [-1,1]){
+  const post = add(new THREE.BoxGeometry(0.06,1.0,0.06), frameMat, side*0.9, SEAT_HEIGHT+0.05, COCKPIT_Z-0.95, cockpitGroup);
+  post.rotation.z = side*-0.12;
+  // side window rail, running back along each side of the seat
+  add(new THREE.BoxGeometry(0.05,0.05,1.4), frameMat, side*0.9, SEAT_HEIGHT+0.55, COCKPIT_Z-0.25, cockpitGroup);
+}
+// glowing buttons and lights across the dashboard
+const buttonColors = [glowGreen, glowRed, glowBlue, glowGreen, glowBlue, glowRed, glowGreen];
+buttonColors.forEach((m,i) => {
+  add(new THREE.SphereGeometry(0.03,10,10), m, -0.55 + i*0.18, SEAT_HEIGHT-0.37, COCKPIT_Z-0.45, cockpitGroup);
+});
+// two small joystick posts, one each side of the seat
+for(const side of [-1,1]){
+  add(new THREE.CylinderGeometry(0.02,0.03,0.25,10), frameMat, side*0.35, SEAT_HEIGHT-0.55, COCKPIT_Z-0.2, cockpitGroup);
+  add(new THREE.SphereGeometry(0.05,12,12), glowRed, side*0.35, SEAT_HEIGHT-0.4, COCKPIT_Z-0.2, cockpitGroup);
+}
+// the seat itself, behind you
+add(new THREE.BoxGeometry(0.6,0.12,0.6), frameMat, 0, SEAT_HEIGHT-0.6, COCKPIT_Z+0.3, cockpitGroup);
+add(new THREE.BoxGeometry(0.6,0.9,0.1), frameMat, 0, SEAT_HEIGHT-0.15, COCKPIT_Z+0.6, cockpitGroup);
+
+// Chasing lights around the rim of the saucer
+const RIM_LIGHTS = 16;
+const rimLights = [];
+const rimOff = new THREE.MeshBasicMaterial({color:0x234455});
+const rimOn = new THREE.MeshBasicMaterial({color:0xffffff});
+for(let i=0;i<RIM_LIGHTS;i++){
+  const a = i/RIM_LIGHTS*Math.PI*2;
+  rimLights.push(add(new THREE.SphereGeometry(0.14,8,8), rimOff, Math.cos(a)*3.6, 0, Math.sin(a)*3.6, ship));
+}
+
+// Two laser guns, one on each side of the rim, pointing forward
+const gunLeft = new THREE.Object3D(); gunLeft.position.set(-3.2, 0, -1.5);
+const gunRight = new THREE.Object3D(); gunRight.position.set(3.2, 0, -1.5);
+ship.add(gunLeft, gunRight);
+
+// Sound, made with the browser's audio so no files are needed
+let audio = null, hum = null, humGain = null;
+function startAudio(){
+  if(audio) return;
+  audio = new (window.AudioContext || window.webkitAudioContext)();
+  hum = audio.createOscillator();
+  hum.type = 'sawtooth';
+  hum.frequency.value = 55;
+  humGain = audio.createGain();
+  humGain.gain.value = 0.04;
+  const filter = audio.createBiquadFilter();
+  filter.type = 'lowpass'; filter.frequency.value = 300;
+  hum.connect(filter).connect(humGain).connect(audio.destination);
+  hum.start();
+}
+function zap(){
+  if(!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = 'square';
+  o.frequency.setValueAtTime(900, audio.currentTime);
+  o.frequency.exponentialRampToValueAtTime(150, audio.currentTime + 0.15);
+  g.gain.setValueAtTime(0.08, audio.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.15);
+  o.connect(g).connect(audio.destination);
+  o.start(); o.stop(audio.currentTime + 0.16);
+}
+function boom(big){
+  if(!audio) return;
+  const len = audio.sampleRate * (big ? 1.6 : 0.5);
+  const buf = audio.createBuffer(1, len, audio.sampleRate);
+  const data = buf.getChannelData(0);
+  for(let i=0;i<len;i++) data[i] = (Math.random()*2-1) * Math.pow(1 - i/len, 2);
+  const src = audio.createBufferSource(); src.buffer = buf;
+  const f = audio.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = big ? 250 : 700;
+  const g = audio.createGain(); g.gain.value = big ? 0.6 : 0.25;
+  src.connect(f).connect(g).connect(audio.destination);
+  src.start();
+}
+
+// Asteroids: forty small ones, then the boss
+const rockMat = new THREE.MeshStandardMaterial({color:0x7a6a5a, roughness:1, flatShading:true});
+const asteroids = [];
+function makeRock(radius, pos){
+  const geo = new THREE.IcosahedronGeometry(radius, 1);
+  const p = geo.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const k = 0.8 + Math.random()*0.4;
+    p.setXYZ(i, p.getX(i)*k, p.getY(i)*k, p.getZ(i)*k);
+  }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, rockMat.clone());
+  m.position.copy(pos);
+  m.userData = {
+    radius,
+    spin: new THREE.Vector3(Math.random()-0.5, Math.random()-0.5, Math.random()-0.5).multiplyScalar(0.8),
+    drift: new THREE.Vector3(Math.random()-0.5, Math.random()-0.5, Math.random()-0.5).multiplyScalar(2)
+  };
+  scene.add(m);
+  return m;
+}
+for(let i=0;i<40;i++){
+  const dir = new THREE.Vector3().randomDirection();
+  const dist = 80 + Math.random()*220;
+  const pos = dir.multiplyScalar(dist);
+  pos.y = Math.abs(pos.y)*0.6 + 5; // keep them above the station
+  asteroids.push(makeRock(2 + Math.random()*1.5, pos));
+}
+let boss = null, bossHits = 0, smallLeft = 40;
+const BOSS_HITS = 10;
+function spawnBoss(){
+  const pos = ship.position.clone().add(new THREE.Vector3(0, 20, -200));
+  boss = makeRock(18, pos);
+  boss.userData.drift.multiplyScalar(0.3);
+  bossHits = 0;
+}
+
+// Explosions: a burst of bright bits that fly outward and fade
+const bursts = [];
+function explode(pos, size){
+  const n = size > 10 ? 120 : 30;
+  const arr = new Float32Array(n*3), vel = [];
+  for(let i=0;i<n;i++){
+    arr[i*3] = pos.x; arr[i*3+1] = pos.y; arr[i*3+2] = pos.z;
+    vel.push(new THREE.Vector3().randomDirection().multiplyScalar((size>10?40:12)*(0.4+Math.random())));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(arr,3));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({color:0xffaa44, size: size>10?1.5:0.6, transparent:true}));
+  pts.frustumCulled = false;
+  scene.add(pts);
+  bursts.push({pts, vel, life:1.2});
+}
+
+// Shock wave from the boss: a ring that races outward and shakes the saucer
+let shock = null, shake = 0;
+function shockWave(pos){
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1,24,16),
+    new THREE.MeshBasicMaterial({color:0xffcc88, transparent:true, opacity:0.4, wireframe:true}));
+  m.position.copy(pos); scene.add(m);
+  shock = {m, r:1};
+  shake = 1.2;
+}
+
+// Laser bolts
+const bolts = [];
+const boltGeo = new THREE.CylinderGeometry(0.08,0.08,4,6);
+boltGeo.rotateX(Math.PI/2);
+const boltMat = new THREE.MeshBasicMaterial({color:0x66ff99});
+let fireCool = 0;
+function fire(){
+  zap();
+  for(const gun of [gunLeft, gunRight]){
+    const m = new THREE.Mesh(boltGeo, boltMat);
+    gun.getWorldPosition(m.position);
+    const dir = new THREE.Vector3(0,0,-1).applyAxisAngle(new THREE.Vector3(0,1,0), ship.rotation.y);
+    m.lookAt(m.position.clone().add(dir));
+    scene.add(m);
+    bolts.push({m, dir, life:3});
+  }
+}
+
 // Readout shown in front of you
 const hudCanvas = document.createElement('canvas'); hudCanvas.width=512; hudCanvas.height=96;
 const hudCtx = hudCanvas.getContext('2d');
@@ -264,14 +535,17 @@ hud.renderOrder = 10;
 
 // Flight
 ship.position.set(0,2,0);
-let speed = 0, climb = 0, yaw = 0, cockpit = true, lastView = false, hudTime = 0; // starts in the pilot seat
+let seatForward = 1.5; // bigger number = seat further forward
+let speed = 0, climb = 0, yaw = 0, cockpit = false, lastView = false, hudTime = 0, lightTime = 0;
 const keys = {};
-addEventListener('keydown', e => { keys[e.code] = true; if(e.code==='KeyV') cockpit = !cockpit; });
+addEventListener('keydown', e => { keys[e.code] = true; startAudio(); if(e.code==='KeyV') cockpit = !cockpit; });
 addEventListener('keyup', e => keys[e.code] = false);
+addEventListener('pointerdown', startAudio);
 addEventListener('resize', () => {
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
+renderer.xr.addEventListener('sessionstart', startAudio);
 const dead = v => Math.abs(v) < 0.15 ? 0 : v;
 const key = (a,b) => (keys[a]?1:0) - (keys[b]?1:0);
 const clock = new THREE.Clock();
@@ -280,70 +554,23 @@ const forward = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   let thrust = key('KeyW','KeyS'), turn = key('KeyD','KeyA'), lift = key('KeyR','KeyF');
-  let boost = keys.ShiftLeft, brake = keys.Space, view = false;
+  let boost = keys.ShiftLeft, brake = keys.Space, view = false, shooting = keys.Enter;
 
   for(const src of renderer.xr.getSession()?.inputSources ?? []){
     const pad = src.gamepad; if(!pad) continue;
     const x = dead(pad.axes[2] ?? 0), y = dead(pad.axes[3] ?? 0);
-    if(src.handedness === 'left'){ thrust -= y; turn += x; }
-    if(src.handedness === 'right'){ lift -= y; boost ||= pad.buttons[0]?.pressed; }
-    brake ||= pad.buttons[1]?.pressed;
+    if(src.handedness === 'left'){ thrust -= y; turn += x; brake ||= pad.buttons[1]?.pressed; }
+    if(src.handedness === 'right'){
+      lift -= y;
+      shooting ||= pad.buttons[0]?.pressed;   // right trigger fires
+      boost ||= pad.buttons[1]?.pressed;      // right grip boosts
+    }
     view ||= pad.buttons[4]?.pressed;
+    // B slides your seat forward, Y slides it back
+    if(cockpit && pad.buttons[5]?.pressed) seatForward += (src.handedness === 'right' ? 1 : -1) * dt;
   }
   if(view && !lastView) cockpit = !cockpit;
   lastView = view;
 
   const target = brake ? 0 : thrust * (boost ? 120 : 35);
   speed += (target - speed) * Math.min(1, dt*(brake ? 4 : 1.2));
-  climb += ((brake ? 0 : lift*18) - climb) * Math.min(1, dt*3);
-  yaw -= turn * 1.1 * dt;
-
-  ship.rotation.y = yaw;
-  forward.set(0,0,-1).applyAxisAngle(ship.up, yaw);
-  ship.position.addScaledVector(forward, speed*dt);
-  ship.position.y += climb*dt;
-
-  // Land on the pad and bounce off planets
-  const p = ship.position;
-  if(Math.hypot(p.x,p.z) < 16 && p.y < 2 && p.y > -4){ p.y = 2; climb = Math.max(climb,0); }
-  for(const planet of planets){
-    const min = planet.geometry.parameters.radius + 8;
-    const away = p.clone().sub(planet.position);
-    if(away.length() < min){ p.copy(planet.position).add(away.setLength(min)); speed *= 0.5; }
-    planet.rotation.y += dt*0.02;
-  }
-  wheel.rotation.y += dt*0.08;
-
-  // Keep the dust around the ship
-  for(let i=0;i<900;i++){
-    const d = dustPos[i] - p.getComponent(i%3);
-    if(d > 100) dustPos[i] -= 200; else if(d < -100) dustPos[i] += 200;
-  }
-  dustGeo.attributes.position.needsUpdate = true;
-  dust.frustumCulled = false;
-  stars.position.copy(p);
-
-  // Camera. It never rolls, which helps avoid motion sickness.
-  body.visible = true;// hide the hull when you sit inside it
-  const eye = renderer.xr.isPresenting ? 1.5 : 0;
-  rig.rotation.y = yaw;
-  rig.position.copy(p);
-  if(cockpit){ rig.position.y += 1.2 - eye; rig.position.addScaledVector(forward, 1); }
-  else { rig.position.addScaledVector(forward, -14); rig.position.y += 4.5 - eye; }
-  hud.position.y = renderer.xr.isPresenting ? 1.1 : -0.7;
-
-  hudTime += dt;
-  if(hudTime > 0.2){
-    hudTime = 0;
-    hudCtx.clearRect(0,0,512,96);
-    hudCtx.fillStyle = '#7fe6ff';
-    hudCtx.font = 'bold 36px system-ui';
-    hudCtx.textAlign = 'center';
-    hudCtx.fillText(`Speed ${Math.round(Math.abs(speed))}   Height ${Math.round(p.y-2)}`, 256, 60);
-    hudTex.needsUpdate = true;
-  }
-  renderer.render(scene, camera);
-});
-</script>
-</body>
-</html>
