@@ -16,7 +16,7 @@
   <a-entity light="type: directional; intensity: 1.1" position="1 3 2"></a-entity>
 
   <a-entity id="rig" position="0 3 0">
-    <a-entity id="cam" camera look-controls wasd-controls="enabled: false" position="0 1.1 0.2">
+    <a-entity id="cam" camera look-controls wasd-controls="enabled: false" position="0 1.1 0">
       <a-text id="hud" value="Loading" position="0 -0.35 -1.2" align="center" width="2.2" color="#66ffcc"></a-text>
     </a-entity>
     <a-entity id="lhand" laser-controls="hand: left" raycaster="showLine: false"></a-entity>
@@ -24,16 +24,18 @@
       <a-box position="0 0 -0.12" width="0.04" height="0.04" depth="0.25" color="#333333"></a-box>
     </a-entity>
 
-    <!-- cockpit: chair and console at the front -->
-    <a-box position="0 0.35 0.6" width="0.6" height="0.12" depth="0.6" color="#223344"></a-box>
-    <a-box position="0 0.8 0.85" width="0.6" height="0.8" depth="0.1" color="#223344"></a-box>
-    <a-box position="0 0.6 -0.9" width="1.6" height="0.25" depth="0.5" color="#112233"></a-box>
-    <a-sphere class="blink" radius="0.05" position="-0.5 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
-    <a-sphere class="blink" radius="0.05" position="0 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
-    <a-sphere class="blink" radius="0.05" position="0.5 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
+    <!-- cockpit: chair behind the player, console in front -->
+    <a-entity id="cockpit">
+      <a-box position="0 0.35 0.3" width="0.6" height="0.12" depth="0.6" color="#223344"></a-box>
+      <a-box position="0 0.8 0.55" width="0.6" height="0.8" depth="0.1" color="#223344"></a-box>
+      <a-box position="0 0.6 -0.9" width="1.6" height="0.25" depth="0.5" color="#112233"></a-box>
+      <a-sphere class="blink" radius="0.05" position="-0.5 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
+      <a-sphere class="blink" radius="0.05" position="0 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
+      <a-sphere class="blink" radius="0.05" position="0.5 0.76 -0.9" material="shader: flat; color: #ffff00"></a-sphere>
+    </a-entity>
   </a-entity>
 
-  <!-- the saucer model sits outside the rig so it never blocks the view -->
+  <!-- the saucer model sits outside the rig, so it can be seen in third person -->
   <a-entity id="saucer" position="0 0 0" scale="1 1 1"></a-entity>
 </a-scene>
 
@@ -81,8 +83,8 @@ function startHum() {
 function rand(a, b) { return a + Math.random() * (b - a); }
 
 // ---------- game state ----------
-var G = { hits: 0, bossOut: false, bossDone: false, shake: 0, landed: false, out: false, planet: 0 };
-var rig, hud, scene, camEl, lhand, rhand;
+var G = { hits: 0, bossOut: false, bossDone: false, shake: 0, landed: false, out: false, planet: 0, third: false };
+var rig, hud, scene, camEl, lhand, rhand, cockpit;
 var axL = [0, 0], axR = [0, 0];
 function setHud(t) { if (hud) hud.setAttribute('value', t); }
 
@@ -189,12 +191,32 @@ function fire() {
   var origin = new THREE.Vector3(); rhand.object3D.getWorldPosition(origin);
   var q = new THREE.Quaternion(); rhand.object3D.getWorldQuaternion(q);
   var dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  // if the controller is not tracked yet, shoot where the head is looking
+  if (origin.lengthSq() < 0.0001 || !isFinite(origin.x)) {
+    camEl.object3D.getWorldPosition(origin);
+    camEl.object3D.getWorldQuaternion(q);
+    dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  }
   var b = document.createElement('a-sphere');
   b.setAttribute('radius', 0.12);
   b.setAttribute('material', 'shader: flat; color: #ff4040');
   b.setAttribute('position', origin.x + ' ' + origin.y + ' ' + origin.z);
   scene.appendChild(b);
   bolts.push({ el: b, dir: dir, life: 3 });
+}
+
+// ---------- camera view: cockpit or third person ----------
+function toggleView() {
+  G.third = !G.third;
+  if (G.third) {
+    camEl.object3D.position.set(0, 3, 9);
+    if (cockpit) cockpit.setAttribute('visible', 'false');
+    setHud('Third person view. X or Y switches back.');
+  } else {
+    camEl.object3D.position.set(0, 1.1, 0);
+    if (cockpit) cockpit.setAttribute('visible', 'true');
+    setHud('Cockpit view. X or Y switches.');
+  }
 }
 
 // ---------- landing and walking ----------
@@ -247,7 +269,7 @@ function takeOff() {
   if (!G.landed) return;
   G.landed = false; G.out = false;
   rig.object3D.position.y += 8;
-  setHud('Flying. Shoot asteroids with the right trigger.');
+  setHud('Flying. Shoot asteroids with the trigger.');
 }
 function checkLanding() {
   if (G.landed) return;
@@ -259,6 +281,43 @@ function checkLanding() {
   }
 }
 
+// ---------- read the thumbsticks straight from the gamepads ----------
+// This works on Quest 3 even when the thumbstick events never arrive.
+var prevBtn = { rA: false, rB: false, lX: false, lY: false, rT: false, lT: false };
+function pollPads() {
+  axL[0] = 0; axL[1] = 0; axR[0] = 0; axR[1] = 0;
+  var session = scene.renderer && scene.renderer.xr && scene.renderer.xr.getSession ? scene.renderer.xr.getSession() : null;
+  if (!session) return;
+  var now = { rA: false, rB: false, lX: false, lY: false, rT: false, lT: false };
+  session.inputSources.forEach(function (src) {
+    var gp = src.gamepad;
+    if (!gp) return;
+    // thumbstick is axes 2 and 3 on Quest, with axes 0 and 1 as a fallback
+    var x = gp.axes.length > 3 ? gp.axes[2] : (gp.axes[0] || 0);
+    var y = gp.axes.length > 3 ? gp.axes[3] : (gp.axes[1] || 0);
+    if (Math.abs(x) < 0.15) x = 0;
+    if (Math.abs(y) < 0.15) y = 0;
+    var b = gp.buttons;
+    if (src.handedness === 'left') {
+      axL[0] = x; axL[1] = y;
+      now.lT = !!(b[0] && b[0].pressed);
+      now.lX = !!(b[4] && b[4].pressed);
+      now.lY = !!(b[5] && b[5].pressed);
+    } else if (src.handedness === 'right') {
+      axR[0] = x; axR[1] = y;
+      now.rT = !!(b[0] && b[0].pressed);
+      now.rA = !!(b[4] && b[4].pressed);
+      now.rB = !!(b[5] && b[5].pressed);
+    }
+  });
+  if (now.rT && !prevBtn.rT) fire();
+  if (now.lT && !prevBtn.lT) fire();
+  if (now.rA && !prevBtn.rA) toggleOut();
+  if (now.rB && !prevBtn.rB) takeOff();
+  if ((now.lX && !prevBtn.lX) || (now.lY && !prevBtn.lY)) toggleView();
+  prevBtn = now;
+}
+
 // ---------- the one game loop ----------
 var last = 0;
 function loop(t) {
@@ -266,6 +325,8 @@ function loop(t) {
   if (!rig) return;
   var d = last ? Math.min((t - last) / 1000, 0.1) : 0.016;
   last = t;
+  pollPads();
+  // steer by where the head looks, flat on the horizon plus up and down
   var q = new THREE.Quaternion(); camEl.object3D.getWorldQuaternion(q);
   var fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
   var side = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
@@ -286,9 +347,12 @@ function loop(t) {
     p.x += (Math.random() - 0.5) * 0.2;
     p.y += (Math.random() - 0.5) * 0.2;
   }
-  // saucer follows the rig
+  // saucer follows the rig and turns with it
   var sc = document.getElementById('saucer');
   sc.object3D.position.set(p.x, p.y, p.z);
+  sc.object3D.rotation.y = rig.object3D.rotation.y;
+  // saucer is hidden from inside the cockpit so it never blocks the view
+  sc.object3D.visible = G.third;
   // bolts
   for (var i = bolts.length - 1; i >= 0; i--) {
     var b = bolts[i]; b.life -= d;
@@ -310,21 +374,19 @@ function startGame() {
   camEl = document.getElementById('cam');
   lhand = document.getElementById('lhand');
   rhand = document.getElementById('rhand');
+  cockpit = document.getElementById('cockpit');
 
-  lhand.addEventListener('thumbstickmoved', function (e) { axL[0] = e.detail.x; axL[1] = e.detail.y; });
-  rhand.addEventListener('thumbstickmoved', function (e) { axR[0] = e.detail.x; axR[1] = e.detail.y; });
-  rhand.addEventListener('triggerdown', fire);
-  rhand.addEventListener('abuttondown', toggleOut);
-  rhand.addEventListener('bbuttondown', takeOff);
+  // keyboard backups for testing on a computer
   document.addEventListener('keydown', function (e) {
     if (e.code === 'Space') fire();
     if (e.code === 'KeyE') toggleOut();
     if (e.code === 'KeyT') takeOff();
+    if (e.code === 'KeyV') toggleView();
   });
 
   buildPlanets(); buildStars();
   for (var i = 0; i < 40; i++) spawnRock(false);
-  setHud('Fly with the sticks. Shoot with the right trigger. 20 hits calls the boss.');
+  setHud('Left stick flies, right stick turns and climbs. Trigger shoots. X or Y changes view.');
   setInterval(checkLanding, 300);
 
   var lights = document.querySelectorAll('.blink');
@@ -350,7 +412,5 @@ function startGame() {
 var sceneEl = document.getElementById('scene');
 if (sceneEl.hasLoaded) { startGame(); } else { sceneEl.addEventListener('loaded', startGame); }
 </script>
-</body>
-</html>
 </body>
 </html>
