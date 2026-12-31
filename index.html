@@ -20,11 +20,8 @@
       <a-text id="hud" value="Loading" position="0 -0.35 -1.2" align="center" width="2.2" color="#66ffcc"></a-text>
     </a-entity>
     <a-entity id="lhand" laser-controls="hand: left" raycaster="showLine: false"></a-entity>
-    <a-entity id="rhand" laser-controls="hand: right" raycaster="showLine: false">
-      <a-box position="0 0 -0.12" width="0.04" height="0.04" depth="0.25" color="#333333"></a-box>
-    </a-entity>
+    <a-entity id="rhand" laser-controls="hand: right" raycaster="showLine: false"></a-entity>
 
-    <!-- cockpit: chair behind the player, console in front -->
     <a-entity id="cockpit">
       <a-box position="0 0.35 0.3" width="0.6" height="0.12" depth="0.6" color="#223344"></a-box>
       <a-box position="0 0.8 0.55" width="0.6" height="0.8" depth="0.1" color="#223344"></a-box>
@@ -35,16 +32,16 @@
     </a-entity>
   </a-entity>
 
-  <!-- the saucer model sits outside the rig, so it can be seen in third person -->
-  <a-entity id="saucer" position="0 0 0" scale="1 1 1"></a-entity>
+  <a-entity id="saucer" position="0 0 0" scale="1 1 1">
+    <a-entity id="saucerModel"></a-entity>
+    <a-entity id="rimLights"></a-entity>
+  </a-entity>
 </a-scene>
 
 <script>
-// ---------- safe start: show any error on screen ----------
 var msgBox = document.getElementById('msg');
 window.onerror = function (m, s, l) { msgBox.style.display = 'block'; msgBox.textContent = 'Error: ' + m + ' line ' + l; };
 
-// ---------- helpers ----------
 var audioCtx = null;
 function getAudio() {
   if (!audioCtx) { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
@@ -82,13 +79,11 @@ function startHum() {
 }
 function rand(a, b) { return a + Math.random() * (b - a); }
 
-// ---------- game state ----------
 var G = { hits: 0, bossOut: false, bossDone: false, shake: 0, landed: false, out: false, planet: 0, third: false };
 var rig, hud, scene, camEl, lhand, rhand, cockpit;
 var axL = [0, 0], axR = [0, 0];
 function setHud(t) { if (hud) hud.setAttribute('value', t); }
 
-// ---------- planets ----------
 var PLANETS = [
   { name: 'Red', color: '#cc4433', pos: [60, 10, -80], r: 12 },
   { name: 'Blue', color: '#3366cc', pos: [-90, 20, -40], r: 14 },
@@ -129,7 +124,6 @@ function buildStars() {
   }
 }
 
-// ---------- asteroids ----------
 var rocks = [];
 function spawnRock(boss) {
   var rk = document.createElement('a-icosahedron');
@@ -183,20 +177,16 @@ function hitRock(rock) {
   }
 }
 
-// ---------- lasers ----------
 var bolts = [];
 function fire() {
   if (G.landed) return;
   startHum(); zap();
-  var origin = new THREE.Vector3(); rhand.object3D.getWorldPosition(origin);
-  var q = new THREE.Quaternion(); rhand.object3D.getWorldQuaternion(q);
+  // always fire from the head, straight where you are looking
+  var origin = new THREE.Vector3(); camEl.object3D.getWorldPosition(origin);
+  var q = new THREE.Quaternion(); camEl.object3D.getWorldQuaternion(q);
   var dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
-  // if the controller is not tracked yet, shoot where the head is looking
-  if (origin.lengthSq() < 0.0001 || !isFinite(origin.x)) {
-    camEl.object3D.getWorldPosition(origin);
-    camEl.object3D.getWorldQuaternion(q);
-    dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
-  }
+  origin.addScaledVector(dir, 0.6);
+  origin.y -= 0.25;
   var b = document.createElement('a-sphere');
   b.setAttribute('radius', 0.12);
   b.setAttribute('material', 'shader: flat; color: #ff4040');
@@ -205,7 +195,6 @@ function fire() {
   bolts.push({ el: b, dir: dir, life: 3 });
 }
 
-// ---------- camera view: cockpit or third person ----------
 function toggleView() {
   G.third = !G.third;
   if (G.third) {
@@ -219,7 +208,6 @@ function toggleView() {
   }
 }
 
-// ---------- landing and walking ----------
 var surfaceBuilt = [];
 function landOn(i) {
   var pl = PLANETS[i];
@@ -281,8 +269,6 @@ function checkLanding() {
   }
 }
 
-// ---------- read the thumbsticks straight from the gamepads ----------
-// This works on Quest 3 even when the thumbstick events never arrive.
 var prevBtn = { rA: false, rB: false, lX: false, lY: false, rT: false, lT: false };
 function pollPads() {
   axL[0] = 0; axL[1] = 0; axR[0] = 0; axR[1] = 0;
@@ -292,7 +278,6 @@ function pollPads() {
   session.inputSources.forEach(function (src) {
     var gp = src.gamepad;
     if (!gp) return;
-    // thumbstick is axes 2 and 3 on Quest, with axes 0 and 1 as a fallback
     var x = gp.axes.length > 3 ? gp.axes[2] : (gp.axes[0] || 0);
     var y = gp.axes.length > 3 ? gp.axes[3] : (gp.axes[1] || 0);
     if (Math.abs(x) < 0.15) x = 0;
@@ -318,7 +303,6 @@ function pollPads() {
   prevBtn = now;
 }
 
-// ---------- the one game loop ----------
 var last = 0;
 function loop(t) {
   requestAnimationFrame(loop);
@@ -326,7 +310,6 @@ function loop(t) {
   var d = last ? Math.min((t - last) / 1000, 0.1) : 0.016;
   last = t;
   pollPads();
-  // steer by where the head looks, flat on the horizon plus up and down
   var q = new THREE.Quaternion(); camEl.object3D.getWorldQuaternion(q);
   var fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
   var side = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
@@ -347,13 +330,10 @@ function loop(t) {
     p.x += (Math.random() - 0.5) * 0.2;
     p.y += (Math.random() - 0.5) * 0.2;
   }
-  // saucer follows the rig and turns with it
   var sc = document.getElementById('saucer');
   sc.object3D.position.set(p.x, p.y, p.z);
   sc.object3D.rotation.y = rig.object3D.rotation.y;
-  // saucer is hidden from inside the cockpit so it never blocks the view
   sc.object3D.visible = G.third;
-  // bolts
   for (var i = bolts.length - 1; i >= 0; i--) {
     var b = bolts[i]; b.life -= d;
     var bp = b.el.object3D.position;
@@ -366,7 +346,19 @@ function loop(t) {
   }
 }
 
-// ---------- start once the scene is ready ----------
+function buildRimLights() {
+  var holder = document.getElementById('rimLights');
+  for (var i = 0; i < 12; i++) {
+    var a = (i / 12) * Math.PI * 2;
+    var s = document.createElement('a-sphere');
+    s.setAttribute('class', 'rim');
+    s.setAttribute('radius', 0.12);
+    s.setAttribute('material', 'shader: flat; color: #ffff00');
+    s.setAttribute('position', (Math.cos(a) * 2.2) + ' 0.1 ' + (Math.sin(a) * 2.2));
+    holder.appendChild(s);
+  }
+}
+
 function startGame() {
   scene = document.getElementById('scene');
   rig = document.getElementById('rig');
@@ -376,7 +368,6 @@ function startGame() {
   rhand = document.getElementById('rhand');
   cockpit = document.getElementById('cockpit');
 
-  // keyboard backups for testing on a computer
   document.addEventListener('keydown', function (e) {
     if (e.code === 'Space') fire();
     if (e.code === 'KeyE') toggleOut();
@@ -384,26 +375,38 @@ function startGame() {
     if (e.code === 'KeyV') toggleView();
   });
 
-  buildPlanets(); buildStars();
+  // when the headset session starts, turn the rig to face the way the saucer points
+  scene.addEventListener('enter-vr', function () {
+    rig.object3D.rotation.y = 0;
+    camEl.object3D.position.set(0, 1.1, 0);
+  });
+
+  buildPlanets(); buildStars(); buildRimLights();
   for (var i = 0; i < 40; i++) spawnRock(false);
   setHud('Left stick flies, right stick turns and climbs. Trigger shoots. X or Y changes view.');
   setInterval(checkLanding, 300);
 
   var lights = document.querySelectorAll('.blink');
+  var rims = document.querySelectorAll('.rim');
   var on = true;
   setInterval(function () {
     on = !on;
+    var col = on ? '#ffff00' : '#552200';
     for (var k = 0; k < lights.length; k++) {
-      lights[k].setAttribute('material', 'shader: flat; color: ' + (on ? '#ffff00' : '#552200'));
+      lights[k].setAttribute('material', 'shader: flat; color: ' + col);
+    }
+    for (var m = 0; m < rims.length; m++) {
+      // every other rim light swaps, so they chase around the edge
+      var alt = (m % 2 === 0) ? on : !on;
+      rims[m].setAttribute('material', 'shader: flat; color: ' + (alt ? '#ffff00' : '#552200'));
     }
   }, 400);
 
-  // load the saucer model last, so a slow file never stops the game
-  var sc = document.getElementById('saucer');
+  var model = document.getElementById('saucerModel');
   msgBox.textContent = 'Loading saucer...';
-  sc.addEventListener('model-loaded', function () { msgBox.style.display = 'none'; });
-  sc.addEventListener('model-error', function () { msgBox.textContent = 'Could not load saucer.glb'; });
-  sc.setAttribute('gltf-model', 'url(saucer.glb)');
+  model.addEventListener('model-loaded', function () { msgBox.style.display = 'none'; });
+  model.addEventListener('model-error', function () { msgBox.textContent = 'Could not load saucer.glb'; });
+  model.setAttribute('gltf-model', 'url(saucer.glb)');
   setTimeout(function () { if (msgBox.textContent === 'Loading saucer...') msgBox.style.display = 'none'; }, 10000);
 
   requestAnimationFrame(loop);
@@ -414,3 +417,6 @@ if (sceneEl.hasLoaded) { startGame(); } else { sceneEl.addEventListener('loaded'
 </script>
 </body>
 </html>
+
+    
+    
